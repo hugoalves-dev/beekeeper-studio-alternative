@@ -1,3 +1,31 @@
+> [!IMPORTANT]
+> **Beekeeper Studio Alternative is an unofficial, independently maintained personal fork of [Beekeeper Studio](https://github.com/beekeeper-studio/beekeeper-studio).**
+>
+> I maintain this fork to add features, compatibility improvements, and quality-of-life changes that fit my own workflow and needs. It is not intended to replace the original project or compete with its maintainers.
+>
+> I continue to contribute to the upstream project whenever possible, including submitting pull requests and sharing improvements. Some changes may remain specific to this fork because they are outside the upstream project's scope or priorities.
+>
+> The original project's licenses and trademarks still apply. Official downloads, documentation, and support are provided by the [upstream project](https://www.beekeeperstudio.io/).
+
+## About this fork
+
+The `alternative` branch is the default branch and the integration target for fork-specific changes. The `master` branch is kept separate for upstream synchronization and feature branches are kept separate for upstream contributions.
+
+### Features and contributions
+
+The following changes are developed in dedicated branches. Their presence here does not mean they have already been integrated into `alternative` or accepted upstream.
+
+| Feature | Development branch | Upstream PR |
+| --- | --- | --- |
+| Optional legacy MongoDB 4.0 driver support (requires the applicable edition/license; MongoDB 4.0 is end-of-life) | [`feat/mongodb-legacy-4.0`](https://github.com/hugoalves-dev/beekeeper-studio-alternative/tree/feat/mongodb-legacy-4.0) | [#5228](https://github.com/beekeeper-studio/beekeeper-studio/pull/5228) (closed) |
+| Search entities by column name in Quick Search | [`feat/quick-search-column-search`](https://github.com/hugoalves-dev/beekeeper-studio-alternative/tree/feat/quick-search-column-search) | [#5229](https://github.com/beekeeper-studio/beekeeper-studio/pull/5229) |
+| Search entities and columns together in the sidebar | [`feat/sidebar-column-search`](https://github.com/hugoalves-dev/beekeeper-studio-alternative/tree/feat/sidebar-column-search) | [#4964](https://github.com/beekeeper-studio/beekeeper-studio/pull/4964) |
+| Foreign-key based JOIN autocomplete | [`feat/142-fk-join-autocomplete`](https://github.com/hugoalves-dev/beekeeper-studio-alternative/tree/feat/142-fk-join-autocomplete) | [#5231](https://github.com/beekeeper-studio/beekeeper-studio/pull/5231) |
+
+---
+
+The original upstream README is preserved below for reference. Its download and support links refer to the official Beekeeper Studio project, not to this fork.
+
 <!-- Target languages: ["en", "pt-BR", "es", "de","sw", "fr", "el", "ja", "it", "ko", "id", "ar", "zh-CN"] -->
 🌐 [EN](README.md) | [PT-BR](README.pt-br.md) | [ES](README-es.md) | [DE](README-de.md) | [FR](README-fr.md) | [EL](README-el.md) | [JA](README-ja.md) | [IT](README-it.md) | [KO](README-ko.md) | [ID](README-id.md) | [SW](README-sw.md) | [AR](README-ar.md) | [ZH-CN](README-zh-CN.md)
 
