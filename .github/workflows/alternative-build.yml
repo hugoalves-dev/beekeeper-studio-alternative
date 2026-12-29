@@ -9,10 +9,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: alternative-build-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
   prepare:
     if: github.repository == 'hugoalves-dev/beekeeper-studio-alternative' && github.ref == 'refs/heads/alternative'
@@ -71,13 +67,6 @@ jobs:
 
       - name: Install Node.js, NPM, PNPM, and Python
         uses: jdx/mise-action@v5
-
-      - name: Install flatpak tools
-        if: "contains(matrix.os, 'ubuntu')"
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y flatpak flatpak-builder rpm
-          flatpak --user remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 
       - name: Install ODBC build dependencies (linux)
         if: "contains(matrix.os, 'ubuntu')"
@@ -169,7 +158,7 @@ jobs:
 
       - name: Build Electron app (macOS)
         if: runner.os == 'macOS'
-        run: pnpm run electron:build --publish never --mac dmg -c.mac.notarize=false -c.mac.identity=null
+        run: pnpm run electron:build --publish never --mac dmg -c.mac.notarize=false
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
 
@@ -206,7 +195,7 @@ jobs:
     needs: [prepare, build]
     runs-on: ubuntu-22.04
     permissions:
-      contents: read
+      contents: write
     steps:
       - name: Verify draft release contains installers
         env:
@@ -215,4 +204,9 @@ jobs:
         shell: bash
         run: |
           # Keep the release a draft. Commercial code is not licensed for public redistribution.
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,assets > "$RUNNER_TEMP/release.json"
+          jq -e '.isDraft and ((.assets | length) > 0)' "$RUNNER_TEMP/release.json"
+          for platform in ubuntu-22.04 ubuntu-22.04-arm windows-2022 windows-11-arm macos-15; do
+            jq -e --arg prefix "$platform-" '.assets | any(.name | startswith($prefix))' "$RUNNER_TEMP/release.json"
+          done
           echo "All platform builds completed; inspect the restricted draft at https://github.com/$GITHUB_REPOSITORY/releases" >> "$GITHUB_STEP_SUMMARY"
