@@ -13,7 +13,7 @@ The `alternative` branch is the default branch and the integration target for fo
 
 ### Features and contributions
 
-The following changes are developed in dedicated branches. Their presence here does not mean they have already been integrated into `alternative` or accepted upstream.
+The following features have been integrated into `alternative` and are maintained in dedicated feature branches for upstream contributions. Integration into this fork does not imply upstream acceptance. See the linked pull requests for upstream status.
 
 | Feature | Development branch | Upstream PR |
 | --- | --- | --- |
@@ -21,6 +21,20 @@ The following changes are developed in dedicated branches. Their presence here d
 | Search entities by column name in Quick Search | [`feat/quick-search-column-search`](https://github.com/hugoalves-dev/beekeeper-studio-alternative/tree/feat/quick-search-column-search) | [#5229](https://github.com/beekeeper-studio/beekeeper-studio/pull/5229) |
 | Search entities and columns together in the sidebar | [`feat/sidebar-column-search`](https://github.com/hugoalves-dev/beekeeper-studio-alternative/tree/feat/sidebar-column-search) | [#4964](https://github.com/beekeeper-studio/beekeeper-studio/pull/4964) |
 | Foreign-key based JOIN autocomplete | [`feat/142-fk-join-autocomplete`](https://github.com/hugoalves-dev/beekeeper-studio-alternative/tree/feat/142-fk-join-autocomplete) | [#5231](https://github.com/beekeeper-studio/beekeeper-studio/pull/5231) |
+
+
+### Branch strategy
+
+```mermaid
+flowchart TD
+    U[Official Beekeeper Studio upstream] --> M[master: upstream sync]
+    M --> A[alternative: default branch and personal fork]
+    M --> F[feat/*: independent feature branches]
+    F -->|Integrate features| A
+    F -->|Submit pull requests| U
+```
+
+Upstream changes are synchronized through `master`. Feature branches remain independent for upstream pull requests, while `alternative` integrates the features I need, including changes that may not be accepted upstream.
 
 ---
 
