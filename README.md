@@ -36,6 +36,13 @@ flowchart TD
 
 Upstream changes are synchronized through `master`. Feature branches remain independent for upstream pull requests, while `alternative` integrates the features I need, including changes that may not be accepted upstream.
 
+
+### Automated test builds
+
+Every push or merge to `alternative` triggers [Alternative - Build and draft release](https://github.com/hugoalves-dev/beekeeper-studio-alternative/actions/workflows/alternative-build.yml). The existing upstream non-production build steps are reused; installers are unsigned and kept in restricted draft releases for personal non-production testing only. Do not publish or redistribute the default build: it includes code governed by [LICENSE-COMMERCIAL.md](LICENSE-COMMERCIAL.md).
+
+The application retains the source version in `apps/studio/package.json`. Draft release titles show that version plus the independent GitHub Actions run number (for example, `Upstream 6.3.7 | Alternative build #1`, tag `alternative-v6.3.7-build.1`). No upstream tags, release credentials, or automatic version bumps are used.
+
 ---
 
 The original upstream README is preserved below for reference. Its download and support links refer to the official Beekeeper Studio project, not to this fork.

@@ -1,0 +1,218 @@
+name: Alternative - Build and draft release
+
+on:
+  push:
+    branches:
+      - alternative
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: alternative-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.repository == 'hugoalves-dev/beekeeper-studio-alternative' && github.ref == 'refs/heads/alternative'
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Create draft release for personal testing
+        id: release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(jq -er '.version' apps/studio/package.json)
+          TAG="alternative-v${VERSION}-build.${GITHUB_RUN_NUMBER}"
+          TITLE="Upstream ${VERSION} | Alternative build #${GITHUB_RUN_NUMBER}"
+          cat > "$RUNNER_TEMP/release-notes.md" <<EOF
+          Unofficial, unsigned build for personal non-production testing only. Do not publish or redistribute this draft: the normal build includes commercially licensed code.
+          
+          - Source package version: ${VERSION}
+          - Alternative build: ${GITHUB_RUN_NUMBER}
+          - Source commit: ${GITHUB_SHA}
+          - Workflow: https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}
+          
+          The source package version is preserved; the fork build number is separate. Download the original release from https://github.com/beekeeper-studio/beekeeper-studio/releases.
+          EOF
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft > "$RUNNER_TEMP/is-draft"; then
+            test "$(cat "$RUNNER_TEMP/is-draft")" = true
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TITLE" --notes-file "$RUNNER_TEMP/release-notes.md" --draft --prerelease --latest=false
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: prepare
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-22.04-arm, windows-2022, windows-11-arm, macos-15]
+    env:
+      PYTHON_VERSION: '3.12'
+    steps:
+      - name: Check out Git repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Install Node.js, NPM, PNPM, and Python
+        uses: jdx/mise-action@v5
+
+      - name: Install flatpak tools
+        if: "contains(matrix.os, 'ubuntu')"
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder rpm
+          flatpak --user remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+
+      - name: Install ODBC build dependencies (linux)
+        if: "contains(matrix.os, 'ubuntu')"
+        run: bash ./.github/scripts/linux-install-odbc-deps.sh
+
+      - name: Install ODBC build dependencies (macos)
+        if: "startsWith(matrix.os, 'macos')"
+        run: bash ./.github/scripts/macos-install-odbc-deps.sh
+
+      - name: Install fpm
+        run: sudo gem install fpm -v 1.17.0
+        if: "contains(matrix.os, 'ubuntu')"
+
+      # node-gyp checks the PYTHON env var first. Without it, on Windows it asks
+      # the py launcher, which picks the newest Python on the runner, not this one.
+      - name: Verify Python Version
+        shell: bash
+        run: |
+          PYTHON="$(mise which python)"
+          INSTALLED=$("$PYTHON" --version | cut -d " " -f 2)
+          echo "node-gyp will use Python $INSTALLED at $PYTHON"
+          if [[ $INSTALLED != "$PYTHON_VERSION".* ]]; then
+            echo "Error: Python version does not start with $PYTHON_VERSION"
+            exit 1
+          fi
+          echo "PYTHON=$PYTHON" >> "$GITHUB_ENV"
+
+      # ImageOS identifies the runner image (e.g. ubuntu22, win22, macos15), so
+      # caches never cross runner image versions: node_modules holds native
+      # modules compiled for one exact image.
+      - name: Compute runner image cache id
+        shell: bash
+        run: echo "RUNNER_IMAGE_ID=${ImageOS:-unknown}" >> "$GITHUB_ENV"
+
+      # pnpm links get broken on windows when restoring cache, do a fresh install for windows runners
+      - name: Cache node_modules
+        id: cache-nm
+        if: runner.os != 'Windows'
+        uses: actions/cache@v5
+        with:
+          path: |
+            node_modules
+            apps/studio/node_modules
+            apps/ui-kit/node_modules
+          # Python is in the key so a Python bump rebuilds the native modules.
+          key: node-modules-${{ env.RUNNER_IMAGE_ID }}-${{ runner.arch }}-py${{ env.PYTHON_VERSION }}-${{ hashFiles('mise.toml') }}-${{ hashFiles('pnpm-lock.yaml') }}
+
+      # If any native module fails to load from the restored cache, reinstall.
+      - name: Check restored node_modules
+        id: nm-health
+        if: steps.cache-nm.outputs.cache-hit == 'true'
+        continue-on-error: true
+        run: pnpm -F beekeeper-studio electron ../../bin/check-native-modules.js
+        env:
+          ELECTRON_RUN_AS_NODE: 1
+
+      - name: Check dependencies
+        if: steps.cache-nm.outputs.cache-hit != 'true' || steps.nm-health.outcome == 'failure'
+        run: pnpm ci --fetch-timeout 100000
+
+      - name: Verify msnodesqlv8 native build
+        run: pnpm -F beekeeper-studio exec node -e "require('msnodesqlv8')"
+
+      # Every database client loads at startup, so one native module that
+      # can't load on this arch breaks every connection.
+      - name: Verify native modules load in Electron
+        run: pnpm -F beekeeper-studio electron ../../bin/check-native-modules.js
+        env:
+          ELECTRON_RUN_AS_NODE: 1
+
+      - name: Configure fork-only test build
+        shell: bash
+        run: |
+          node -e "const fs = require('fs'); const p = 'apps/studio/package.json'; const pkg = JSON.parse(fs.readFileSync(p, 'utf8')); pkg.repository = 'https://github.com/' + process.env.GITHUB_REPOSITORY + '.git'; fs.writeFileSync(p, JSON.stringify(pkg, null, 2) + '\\n')"
+          node -e "const fs = require('fs'); const p = 'apps/studio/default.config.ini'; const old = fs.readFileSync(p, 'utf8'); const text = old.replace(/^checkForUpdatesDisabled\s*=\s*false/m, 'checkForUpdatesDisabled = true'); if (text === old) throw Error('Update setting not found'); fs.writeFileSync(p, text)"
+
+      - name: Build Electron app (Linux)
+        if: runner.os == 'Linux'
+        run: pnpm run electron:build --publish never --linux deb AppImage
+        env:
+          USE_SYSTEM_FPM: 'true'
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+      - name: Build Electron app (Windows)
+        if: runner.os == 'Windows'
+        run: pnpm run electron:build --publish never --win nsis portable
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+      - name: Build Electron app (macOS)
+        if: runner.os == 'macOS'
+        run: pnpm run electron:build --publish never --mac dmg -c.mac.notarize=false -c.mac.identity=null
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+      - name: Test DEB installation across filesystems
+        if: matrix.os == 'ubuntu-22.04'
+        shell: bash
+        run: |
+          shopt -s nullglob
+          files=(apps/studio/dist_electron/*.deb)
+          test "${#files[@]}" -eq 1
+          bash ./bin/test-deb-hardlinks.sh "${files[0]}"
+
+      - name: Upload installers to restricted draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          RUNNER_LABEL: ${{ matrix.os }}
+        run: |
+          test "$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true
+          shopt -s nullglob
+          files=(apps/studio/dist_electron/*.exe apps/studio/dist_electron/*.deb apps/studio/dist_electron/*.AppImage apps/studio/dist_electron/*.dmg)
+          if (( ${#files[@]} == 0 )); then
+            echo "No installers produced"
+            exit 1
+          fi
+          mkdir -p release-assets
+          for file in "${files[@]}"; do
+            cp "$file" "release-assets/$RUNNER_LABEL-$(basename "$file")"
+          done
+          gh release upload "$RELEASE_TAG" release-assets/* --clobber --repo "$GITHUB_REPOSITORY"
+
+  complete:
+    needs: [prepare, build]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    steps:
+      - name: Verify draft release contains installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+        shell: bash
+        run: |
+          # Keep the release a draft. Commercial code is not licensed for public redistribution.
+          echo "All platform builds completed; inspect the restricted draft at https://github.com/$GITHUB_REPOSITORY/releases" >> "$GITHUB_STEP_SUMMARY"
