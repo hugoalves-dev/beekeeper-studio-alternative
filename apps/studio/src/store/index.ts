@@ -46,6 +46,7 @@ import { PluginsModule, PluginsState } from './modules/plugins'
 import { VimStoreModule } from './modules/VimStoreModule'
 import { pluralize } from '@/vendor/pluralize'
 import { ColumnSearchModule } from './modules/ColumnSearchModule'
+import { ColumnIndexModule, ColumnIndexState } from './modules/ColumnIndexModule'
 import { ColumnSearchResult, indexColumnResults, matchColumnResults } from '@/lib/db/columnSearch'
 
 
@@ -108,6 +109,7 @@ export interface State {
   routines: Routine[],
   entityFilter: EntityFilter,
   columnSearch?: { enabled: boolean, query: string, results: ColumnSearchResult[], error: string | null },
+  columnIndex?: ColumnIndexState,
   columnsLoading: string,
   tablesLoading: string,
   tablesInitialLoaded: boolean,
@@ -169,6 +171,7 @@ const store = new Vuex.Store<State>({
     plugins: PluginsModule,
     vim: VimStoreModule,
     columnSearch: ColumnSearchModule,
+    columnIndex: ColumnIndexModule,
     tableLengths: TableLengthModule,
     tableRelations: TableRelationsModule,
   },
@@ -775,6 +778,7 @@ const store = new Vuex.Store<State>({
       window.main.disableConnectionMenuItems();
 
       context.commit('clearConnection')
+      await context.dispatch('columnIndex/invalidate')
       context.commit('newConnection', null)
       await context.dispatch('updateWindowTitle')
       await context.dispatch('refreshConnections')
@@ -828,6 +832,8 @@ const store = new Vuex.Store<State>({
         log.debug('Should I update table columns?', updated)
         if (updated?.length) {
           context.commit('table', { ...table, columns })
+          // columns changed (e.g. Structure tab edit), not a first load: refresh Quick Search's index
+          if (table.columns?.length) await context.dispatch('columnIndex/invalidate')
         }
       } finally {
         context.commit("columnsLoading", null)
@@ -853,6 +859,8 @@ const store = new Vuex.Store<State>({
       try {
         const schema = null
         context.commit("tablesLoading", "Loading tables...")
+        // the schema may have changed: Quick Search reloads its column index on next use
+        await context.dispatch('columnIndex/invalidate')
         const onlyTables = await context.state.connection.listTables(schema);
         onlyTables.forEach((t) => {
           t.entityType = 'table'

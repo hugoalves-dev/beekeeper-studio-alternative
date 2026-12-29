@@ -1,6 +1,7 @@
 import { IConnection } from "@/common/interfaces/IConnection";
 import { TransportFavoriteQuery } from "@/common/transport";
 import { TableOrView } from "@/lib/db/models";
+import { ColumnSearchResult } from "@/lib/db/columnSearch";
 import { escapeHtml } from "@/shared/lib/tabulator";
 import uFuzzy from "@leeoniya/ufuzzy";
 import { Module } from "vuex";
@@ -8,8 +9,8 @@ import { State as RootState } from '../index'
 
 export interface IndexItem {
   title: string
-  item: TransportFavoriteQuery | TableOrView | IConnection | string
-  type: 'query' | 'table' | 'connection' | 'database'
+  item: TransportFavoriteQuery | TableOrView | IConnection | ColumnSearchResult | string
+  type: 'query' | 'table' | 'connection' | 'database' | 'column'
   id: string
 }
 
@@ -18,6 +19,14 @@ export interface SearchResult extends IndexItem {
 }
 
 const uf = new uFuzzy({
+  // uFuzzy's documented unicode set: the default classes are a-z only,
+  // so names like "preço" or "名前" would not match or highlight whole.
+  unicode: true,
+  interSplit: "[^\\p{L}\\d']+",
+  intraSplit: "\\p{Ll}\\p{Lu}",
+  intraBound: "\\p{L}\\d|\\d\\p{L}|\\p{Ll}\\p{Lu}",
+  intraChars: "[\\p{L}\\d']",
+  intraContr: "'\\p{L}{1,2}\\b",
   intraMode: 0,
   intraIns: Infinity,
 });
@@ -62,21 +71,51 @@ function mapHighlightRanges(ranges: number[], positions: number[]) {
   return mapped;
 }
 
-/**
- * Fuzzy-search anything with a `title`, ranked best match first. Results are
- * the original items plus an HTML `highlight` of the matched characters.
- * Shared by quick search and the connection type picker so both rank the same.
- */
+export interface PreparedEntry<T extends { title: string } = IndexItem> {
+  item: T
+  normalized: string
+  positions: number[]
+}
+
+/** Items with their search text normalized once, so a search doesn't redo it per keystroke. */
+export interface PreparedIndex<T extends { title: string } = IndexItem> {
+  entries: PreparedEntry<T>[]
+  haystack: string[]
+}
+
+export function prepareIndex<T extends { title: string }>(items: T[]): PreparedIndex<T> {
+  const entries = items.map((item) => ({ item, ...buildSearchTarget(item.title) }));
+  return { entries, haystack: entries.map((entry) => entry.normalized) };
+}
+
+/** Column items, searchable by column name only. */
+export function columnIndexItems(rows: ColumnSearchResult[]): IndexItem[] {
+  const seen = new Set<string>();
+  const items: IndexItem[] = [];
+  for (const row of rows) {
+    const id = `column-${JSON.stringify([row.schemaName, row.tableName, row.columnName])}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    items.push({ item: row, type: 'column', title: row.columnName, id });
+  }
+  return items;
+}
+
+/** Fuzzy-search anything with a title, including the connection type picker. */
 export function searchItems<T extends { title: string }>(
   items: T[],
   searchTerm: string,
   limit = 20
 ): (T & { highlight: string })[] {
-  const searchableItems = items.map((item) => ({
-    item,
-    title: item.title,
-    ...buildSearchTarget(item.title),
-  }));
+  return searchPrepared(prepareIndex(items), searchTerm, limit);
+}
+
+export function searchPrepared<T extends { title: string }>(
+  index: PreparedIndex<T>,
+  searchTerm: string,
+  limit = 20
+): (T & { highlight: string })[] {
+  const searchableItems = index.entries;
   const normalizedSearchTerm = buildSearchTarget(searchTerm).normalized;
 
   if (!normalizedSearchTerm) {
@@ -84,7 +123,7 @@ export function searchItems<T extends { title: string }>(
   }
 
   const [idxs, info, order] = uf.search(
-    searchableItems.map((entry) => entry.normalized),
+    index.haystack,
     normalizedSearchTerm,
     0,
     Infinity
@@ -102,7 +141,7 @@ export function searchItems<T extends { title: string }>(
     const entry = searchableItems[itemIdx];
 
     const highlight = uFuzzy.highlight(
-      entry.title,
+      entry.item.title,
       mapHighlightRanges(info.ranges[infoIdx], entry.positions),
       (part, matched) =>
         matched ? `<strong>${escapeHtml(part) ?? ""}</strong>` : escapeHtml(part) ?? ""
